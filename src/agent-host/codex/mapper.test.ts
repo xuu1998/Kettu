@@ -735,6 +735,45 @@ describe('other items', () => {
     ])
   })
 
+  it('streams Codex commentary as a thought and keeps final replies as messages', () => {
+    const commentary = {
+      type: 'agentMessage',
+      id: 'commentary',
+      text: '',
+      phase: 'commentary',
+    }
+    const { entries } = run([
+      started(commentary),
+      ['item/agentMessage/delta', { ...at, itemId: 'commentary', delta: 'Inspecting' }],
+      completed({ ...commentary, text: 'Inspecting' }),
+      completed({
+        type: 'agentMessage',
+        id: 'reply',
+        text: 'Done',
+        phase: 'final_answer',
+      }),
+    ])
+    expect(entries).toMatchObject([
+      { kind: 'thought', markdown: 'Inspecting', streaming: false },
+      { kind: 'agent', markdown: 'Done', streaming: false },
+    ])
+  })
+
+  it('replays Codex commentary as a thought', () => {
+    const { entries } = run(
+      [
+        completed({
+          type: 'agentMessage',
+          id: 'commentary',
+          text: 'Inspecting',
+          phase: 'commentary',
+        }),
+      ],
+      { replaying: true },
+    )
+    expect(entries).toMatchObject([{ kind: 'thought', markdown: 'Inspecting', streaming: false }])
+  })
+
   it('keeps each reasoning summary part as a thought of its own', () => {
     const part = (index: number): [string, unknown] => [
       'item/reasoning/summaryPartAdded',

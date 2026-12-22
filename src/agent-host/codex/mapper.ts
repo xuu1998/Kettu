@@ -537,6 +537,8 @@ export class ThreadMapper {
     addEntry(ctx, out, notice)
   }
 
+  private readonly commentaryItems = new Set<string>()
+
   /** Maps one notification; null for one this mapper does not take. */
   notification(method: string, params: unknown, ctx: MapperContext): MapperOutput | null {
     const out = output()
@@ -663,7 +665,13 @@ export class ThreadMapper {
         if (isAsyncQuestion(item)) this.askedQuestion(ctx, out, item)
         else {
           const text = ctx.replaying ? stripSuggestionMarker(item.text).text : item.text
-          this.message(ctx, out, item.id, text, done)
+          if (item.phase === 'commentary') {
+            if (done) this.commentaryItems.delete(item.id)
+            else this.commentaryItems.add(item.id)
+            this.commentary(ctx, out, item.id, text, done)
+          } else {
+            this.message(ctx, out, item.id, text, done)
+          }
         }
         break
       case 'plan':
@@ -918,6 +926,36 @@ export class ThreadMapper {
     })
   }
 
+  private commentary(
+    ctx: MapperContext,
+    out: MapperOutput,
+    itemId: string,
+    text: string,
+    done: boolean,
+  ): void {
+    const existingId = findMessageEntryId(ctx, 'thought', itemId)
+    const existing = existingId ? ctx.thread.byId[existingId] : undefined
+    if (existingId && existing?.kind === 'thought') {
+      const changes: EntryChanges = {}
+      if (done && text !== '' && existing.markdown !== text) {
+        Object.assign(changes, { markdown: text })
+      }
+      if (done && existing.streaming) Object.assign(changes, { streaming: false })
+      if (Object.keys(changes).length > 0) {
+        out.patches.push({ op: 'entry.update', id: existingId, changes })
+      }
+      return
+    }
+    if (text === '') return
+    const id = messageEntryId(ctx, 'thought', itemId) ?? ctx.nextId()
+    addEntry(ctx, out, {
+      kind: 'thought',
+      id,
+      markdown: text,
+      streaming: !ctx.replaying && !done,
+    })
+  }
+
   private appendMessage(
     ctx: MapperContext,
     out: MapperOutput,
@@ -925,6 +963,15 @@ export class ThreadMapper {
     delta: string,
   ): void {
     if (!delta) return
+    if (this.commentaryItems.has(itemId)) {
+      const id = messageEntryId(ctx, 'thought', itemId) ?? ctx.nextId()
+      if (ctx.thread.byId[id]?.kind === 'thought') {
+        out.patches.push({ op: 'entry.appendText', id, text: delta })
+        return
+      }
+      this.commentary(ctx, out, itemId, delta, false)
+      return
+    }
     const id = messageEntryId(ctx, 'agent', itemId) ?? ctx.nextId()
     if (ctx.thread.byId[id]?.kind === 'agent') {
       out.patches.push({ op: 'entry.appendText', id, text: delta })

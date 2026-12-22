@@ -1775,7 +1775,7 @@ describe('a turn', () => {
       streaming: false,
     })
     expect(t.entry('m:msg_1')).toMatchObject({
-      kind: 'agent',
+      kind: 'thought',
       markdown: 'Running it',
       streaming: true,
     })
